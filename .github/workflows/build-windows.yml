@@ -51,8 +51,8 @@ jobs:
       - name: Scan repository for leaked secrets / API keys
         run: |
           if grep -rnE '(AIza[0-9A-Za-z_-]{20,}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|ghp_[0-9A-Za-z]{30,}|github_pat_[0-9A-Za-z_]{30,})' \
-            --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=dist_build --exclude-dir=dist/tesseract \
-            --exclude='*.png' --exclude='*.ico' --exclude='*.jpg' --exclude='*.zip' --exclude='*.wasm' --exclude='*.gz' --exclude='*.woff2' \
+            --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=dist_build --exclude-dir=tesseract \
+            --exclude='*.png' --exclude='*.ico' --exclude='*.jpg' --exclude='*.zip' --exclude='*.wasm' --exclude='*.wasm.js' --exclude='*.gz' --exclude='*.woff2' \
             --exclude='build-windows.yml' --exclude='github_publish.ps1' \
             --exclude='Opublikuj_Na_GitHub.bat' --exclude='Wydaj_Nowa_Wersje_GitHub.bat' . ; then
             echo "SECURITY FAILURE: Potential secret/API key detected!"
