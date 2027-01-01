@@ -12,9 +12,8 @@ $rootFull = [System.IO.Path]::GetFullPath($RootDir)
 $rootFullPrefix = $rootFull.TrimEnd('\') + '\'
 $downloadsDir = Join-Path $env:USERPROFILE "Downloads"
 $videosDir = Join-Path (Join-Path $env:USERPROFILE "Videos") "TVP2TextBot2"
-$updateDir = Join-Path $downloadsDir "TVP 2 Bot 2 Update"
+$updateDir = Join-Path $downloadsDir "TVP 2 #2 - Updates"
 $faviconPath = Join-Path (Join-Path $appBaseDir "assets") "tvp2_bot2.ico"
-if (-not (Test-Path $updateDir)) { New-Item -ItemType Directory -Path $updateDir -Force | Out-Null }
 if (-not (Test-Path $videosDir)) { New-Item -ItemType Directory -Path $videosDir -Force | Out-Null }
 
 function Write-Utf8NoBom([string]$FilePath, [string]$Text) {
@@ -153,7 +152,7 @@ function Get-CurrentAppVersion {
       if ($pkg.version -and ($pkg.version -match '^\d+\.\d+(?:\.\d+)?$')) { return $pkg.version.Trim() }
     } catch {}
   }
-  return "1.0.0"
+  return "1.0.5"
 }
 
 function Compare-SemVer([string]$A, [string]$B) {
@@ -166,20 +165,36 @@ function Compare-SemVer([string]$A, [string]$B) {
   return 0
 }
 
-function Invoke-ZipAutoUpdate {
-  $zips = @(Get-ChildItem -Path $updateDir -Filter "*.zip" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
-  if ($zips.Count -eq 0) { return @{ updated = $false } }
-  $newest = $zips[0]
-  $sig = "$($newest.Name)|$($newest.Length)|$($newest.LastWriteTimeUtc.Ticks)"
-  if ($script:ProcessedZips.Contains($sig) -or $newest.Length -lt 2000 -or $newest.Length -gt 47185920) {
-    return @{ updated = $false }
+function Invoke-ZipAutoUpdate([string]$ZipPathOverride = "") {
+  $zips = @()
+  $newest = $null
+  $sig = ""
+  if ($ZipPathOverride) {
+    if (-not (Test-Path $ZipPathOverride -PathType Leaf)) { return @{ updated = $false } }
+    $newest = Get-Item $ZipPathOverride
+    $sig = "override|$($newest.Length)|$($newest.LastWriteTimeUtc.Ticks)"
+  } else {
+    if (-not (Test-Path $updateDir)) { return @{ updated = $false } }
+    $zips = @(Get-ChildItem -Path $updateDir -Filter "*.zip" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+    if ($zips.Count -eq 0) { return @{ updated = $false } }
+    $newest = $zips[0]
+    $sig = "$($newest.Name)|$($newest.Length)|$($newest.LastWriteTimeUtc.Ticks)"
+    if ($script:ProcessedZips.Contains($sig) -or $newest.Length -lt 2000 -or $newest.Length -gt 47185920) {
+      return @{ updated = $false }
+    }
+    $sz1 = $newest.Length
+    Start-Sleep -Milliseconds 350
+    $newest.Refresh()
+    if ($newest.Length -ne $sz1) { return @{ updated = $false; pending = $true } }
   }
 
+  $curVerNow = Get-CurrentAppVersion
   $zipArc = $null
   try {
     $zipArc = [System.IO.Compression.ZipFile]::OpenRead($newest.FullName)
     $totalBytes = 0L
     $hasValidIndex = $false
+    $zipVer = ""
     $entries = @()
     foreach ($entry in $zipArc.Entries) {
       if ([string]::IsNullOrEmpty($entry.Name)) { continue }
@@ -190,6 +205,13 @@ function Invoke-ZipAutoUpdate {
       }
       $totalBytes += $entry.Length
       if ($totalBytes -gt 85000000) { throw "Archiwum przekracza limit bezpieczenstwa 85 MB." }
+      if (($entry.Name -ieq "version.json" -or $entry.Name -ieq "package.json") -and $entry.Length -lt 65536 -and -not $zipVer) {
+        $srV = New-Object System.IO.StreamReader($entry.Open(), [System.Text.Encoding]::UTF8)
+        try {
+          $jo = ($srV.ReadToEnd() -replace "^\uFEFF", "") | ConvertFrom-Json
+          if ($jo.version -and ([string]$jo.version -match '^\d+\.\d+(?:\.\d+)?$')) { $zipVer = [string]$jo.version }
+        } catch {} finally { $srV.Close() }
+      }
       if ($entry.Name -ieq "index.html" -and $entry.Length -ge 300) {
         $sr = New-Object System.IO.StreamReader($entry.Open(), [System.Text.Encoding]::UTF8)
         try { $html = $sr.ReadToEnd() } finally { $sr.Close() }
@@ -200,6 +222,10 @@ function Invoke-ZipAutoUpdate {
     if (-not $hasValidIndex) {
       $null = $script:ProcessedZips.Add($sig)
       return @{ updated = $false; error = "Paczka ZIP nie nalezy do aplikacji TVP-2-TEXT-BOT-2." }
+    }
+    if ($zipVer -and ((Compare-SemVer $zipVer $curVerNow) -le 0)) {
+      $null = $script:ProcessedZips.Add($sig)
+      return @{ updated = $false; skippedOlder = $true; version = $zipVer }
     }
 
     $tops = @($entries | ForEach-Object { $ps = $_.Norm.Split("/"); if ($ps.Length -gt 1) { $ps[0] } else { "" } } | Select-Object -Unique)
@@ -225,13 +251,13 @@ function Invoke-ZipAutoUpdate {
     }
     $zipArc.Dispose(); $zipArc = $null
     if ($savedRepoBefore -and -not (Get-ConfiguredGithubRepo)) { $null = Set-ConfiguredGithubRepo $savedRepoBefore }
-    if ($cnt -gt 0) {
+    if ($cnt -gt 0 -and -not $ZipPathOverride) {
       foreach ($z in $zips) {
         $null = $script:ProcessedZips.Add("$($z.Name)|$($z.Length)|$($z.LastWriteTimeUtc.Ticks)")
         Remove-Item -Path $z.FullName -Force -ErrorAction SilentlyContinue
       }
     }
-    return @{ updated = ($cnt -gt 0); file = $newest.Name; filesUpdated = $cnt }
+    return @{ updated = ($cnt -gt 0); file = $newest.Name; version = $zipVer; filesUpdated = $cnt }
   } catch {
     if ($zipArc) { try { $zipArc.Dispose() } catch {} }
     $null = $script:ProcessedZips.Add($sig)
@@ -263,7 +289,9 @@ function Invoke-GithubReleaseCheck([string]$RepoOverride) {
 function Invoke-GithubReleaseInstall([string]$RepoOverride) {
   $info = Invoke-GithubReleaseCheck $RepoOverride
   if (-not $info.ok) { return $info }
+  if (-not $info.hasUpdate) { return @{ ok = $true; updated = $false; skippedOlder = $true; latestTag = $info.latestTag } }
   if (-not $info.zipUrl) { return @{ ok = $false; error = "Wydanie na GitHub nie posiada pliku .zip." } }
+  $dlPath = $null
   $dlPart = $null
   try {
     $uri = [Uri]$info.zipUrl
@@ -271,8 +299,7 @@ function Invoke-GithubReleaseInstall([string]$RepoOverride) {
     if ($uri.Scheme -ne "https" -or ($allowedHosts -notcontains $uri.Host)) {
       return @{ ok = $false; error = "Odrzucono niedozwolony adres pobierania." }
     }
-    $safeTag = ($info.latestTag -replace '[^A-Za-z0-9._-]', '_')
-    $dlPath = Join-Path $updateDir "GitHub_Update_$safeTag.zip"
+    $dlPath = Join-Path ([System.IO.Path]::GetTempPath()) ("tvp2_gh_" + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + ".zip")
     $dlPart = "$dlPath.part"
     if (Test-Path $dlPart) { Remove-Item -Path $dlPart -Force -ErrorAction SilentlyContinue }
     $headers = @{ "User-Agent" = "TVP2TextBot2-Updater/$($info.currentVersion)" }
@@ -280,11 +307,13 @@ function Invoke-GithubReleaseInstall([string]$RepoOverride) {
     Invoke-WebRequest -UseBasicParsing -Uri $info.zipUrl -Headers $headers -OutFile $dlPart -TimeoutSec 35
     $testArc = [System.IO.Compression.ZipFile]::OpenRead($dlPart); $testArc.Dispose()
     Move-Item -Path $dlPart -Destination $dlPath -Force
-    $res = Invoke-ZipAutoUpdate
-    return @{ ok = [bool]$res.updated; updated = [bool]$res.updated; file = $res.file; filesUpdated = $res.filesUpdated; latestTag = $info.latestTag; error = $res.error }
+    $res = Invoke-ZipAutoUpdate $dlPath
+    return @{ ok = [bool]($res.updated -or $res.skippedOlder); updated = [bool]$res.updated; file = $res.file; filesUpdated = $res.filesUpdated; latestTag = $info.latestTag; error = $res.error }
   } catch {
-    if ($dlPart -and (Test-Path $dlPart)) { Remove-Item -Path $dlPart -Force -ErrorAction SilentlyContinue }
     return @{ ok = $false; error = "Blad pobierania aktualizacji z GitHub." }
+  } finally {
+    if ($dlPart -and (Test-Path $dlPart)) { Remove-Item -Path $dlPart -Force -ErrorAction SilentlyContinue }
+    if ($dlPath -and (Test-Path $dlPath)) { Remove-Item -Path $dlPath -Force -ErrorAction SilentlyContinue }
   }
 }
 

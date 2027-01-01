@@ -4,7 +4,7 @@
 
 <br/><br/>
 
-<a href="https://github.com/Sn6000w/TVP-2-TEXT-BOT-2/releases/latest"><img src="https://raw.githubusercontent.com/Sn6000w/TVP-2-TEXT-BOT-2/main/assets/badges/version.png" alt="Wersja v1.0.0" height="32"/></a>
+<a href="https://github.com/Sn6000w/TVP-2-TEXT-BOT-2/releases/latest"><img src="https://raw.githubusercontent.com/Sn6000w/TVP-2-TEXT-BOT-2/main/assets/badges/version.png" alt="Wersja v1.0.5" height="32"/></a>
 <a href="https://github.com/Sn6000w/TVP-2-TEXT-BOT-2/releases/latest"><img src="https://raw.githubusercontent.com/Sn6000w/TVP-2-TEXT-BOT-2/main/assets/badges/windows.png" alt="Windows 10 / 11" height="32"/></a>
 <a href="https://www.electronjs.org/"><img src="https://raw.githubusercontent.com/Sn6000w/TVP-2-TEXT-BOT-2/main/assets/badges/electron.png" alt="Electron v45 + Tesseract 7" height="32"/></a>
 <a href="https://github.com/Sn6000w/TVP-2-TEXT-BOT-2/releases"><img src="https://raw.githubusercontent.com/Sn6000w/TVP-2-TEXT-BOT-2/main/assets/badges/releases.png" alt="GitHub Releases" height="32"/></a>
@@ -44,15 +44,13 @@ Wbudowany **polski OCR offline (`Tesseract 7` + WASM)**, automatyczne nagrywanie
 
 ---
 
-## Skrypty i narzędzia w paczce
+## Uruchamianie z paczki ZIP
 
 | Plik | Funkcja | Co robi |
 | :--- | :--- | :--- |
-| `Uruchom_Teraz_Bez_Budowania.bat` | **Start na Localhost** | Uruchamia aplikację bez instalacji Node.js (z CSRF, CSP, FFmpeg i updaterem) |
-| `Zbuduj_EXE.bat` | **Budowa `.exe`** | Buduje przenośny plik `TVP-2-TEXT-BOT-2.exe` z ikoną i FFmpeg |
-| `Aktualizuj_Teraz.bat` | **Auto-Updater 1-klik** | Pobiera najnowszą wersję z GitHub Releases lub `Pobrane\TVP 2 Bot 2 Update` |
-| `Opublikuj_Na_GitHub.bat` | **Publikacja GitHub** | Skanuje sekrety i wysyła kod (UTF-8 bez BOM) na repozytorium |
-| `Wydaj_Nowa_Wersje_GitHub.bat` | **Nowe wydanie** | Podbija wersję w plikach i uruchamia automatyczny Release (`.exe` + `.zip`) |
+| `Uruchom_Teraz_Bez_Budowania.bat` | **Start na Localhost** | Uruchamia aplikację bez instalacji Node.js (z CSRF, CSP, FFmpeg i auto-update) |
+| `server.ps1` | **Lokalny serwer** | Bezpieczny serwer `127.0.0.1` (`CSRF`, `CSP`, `FFmpeg`, automatyczna aktualizacja w tle) |
+| `szablon_pozdrowien.txt` | **Szablon `.TXT`** | Przykładowa lista fraz gotowa do zaimportowania |
 
 **Obsługiwane źródła transmisji:** Kamera / telefon / laptop, TVP VOD (Chrome, Edge, Opera, Firefox, cały ekran Windows 10/11), wbudowana Próbka.
 
@@ -62,7 +60,7 @@ Wbudowany **polski OCR offline (`Tesseract 7` + WASM)**, automatyczne nagrywanie
 
 1. Pobierz najnowszą wersję ze strony **[Releases](https://github.com/Sn6000w/TVP-2-TEXT-BOT-2/releases/latest)**:
    - gotowy plik **`TVP-2-TEXT-BOT-2.exe`** (zawiera offline Tesseract 7 PL, FFmpeg i ikonę — wystarczy uruchomić), **albo**
-   - pełną paczkę **`TVP-2-TEXT-BOT-2-v1.0.0.zip`** (rozpakuj i uruchom **`Uruchom_Teraz_Bez_Budowania.bat`**).
+   - pełną paczkę **`TVP-2-TEXT-BOT-2-v1.0.5.zip`** (rozpakuj i uruchom **`Uruchom_Teraz_Bez_Budowania.bat`**).
 2. Wybierz źródło (**Kamera**, **Ekran** z TVP VOD albo **Próbka**) i dopasuj ramkę do przewijanego paska.
 3. Dodaj frazy ręcznie lub kliknij **Import .TXT** w dolnym pasku PRO i uruchom bota.
 
@@ -72,8 +70,8 @@ Wbudowany **polski OCR offline (`Tesseract 7` + WASM)**, automatyczne nagrywanie
 
 ## Nowe wersje i aktualizacje
 
-- **Nowe wersje:** zawsze dostępne w zakładce **[Releases](https://github.com/Sn6000w/TVP-2-TEXT-BOT-2/releases/latest)**. Kliknij **PRO & Bezpieczeństwo** w dolnym pasku aplikacji albo uruchom **`Aktualizuj_Teraz.bat`** — pobierze paczkę przez `HTTPS`, zweryfikuje ją (`ZIP-Slip`, atomowe `.part` → `.zip`) i zaktualizuje aplikację.
-- **Aktualizacja offline:** wrzuć pobrany plik `.zip` do folderu `Pobrane\TVP 2 Bot 2 Update`.
+- **Nowe wersje:** zawsze dostępne w zakładce **[Releases](https://github.com/Sn6000w/TVP-2-TEXT-BOT-2/releases/latest)**. Aplikacja **sama pobiera i instaluje** nowsze wydanie przez `HTTPS` (przez katalog tymczasowy systemu — bez tworzenia dodatkowych folderów), weryfikuje `ZIP-Slip` i przeładowuje się automatycznie.
+- **Aktualizacja z pliku:** jeśli wrzucisz nowszą paczkę `.zip` do folderu `Pobrane\TVP 2 #2 - Updates`, aplikacja wykryje ją i zaktualizuje się automatycznie.
 
 <details>
 <summary><b>Chcesz samodzielnie zbudować plik <code>.exe</code> na swoim komputerze?</b></summary>
@@ -81,8 +79,8 @@ Wbudowany **polski OCR offline (`Tesseract 7` + WASM)**, automatyczne nagrywanie
 <br/>
 
 1. Zainstaluj bezpłatny **[Node.js LTS](https://nodejs.org/)** (v22 lub v24).
-2. Rozpakuj paczkę i uruchom **`Zbuduj_EXE.bat`**.
-3. Gotowy plik pojawi się w `dist_build\TVP-2-TEXT-BOT-2.exe` (lub w trybie zapasowym `dist_build\packaged\TVP-2-TEXT-BOT-2-win32-x64\TVP-2-TEXT-BOT-2.exe`).
+2. W folderze projektu uruchom `npm install`, a następnie `npm run build-exe`.
+3. Gotowy plik pojawi się w `dist_build\TVP-2-TEXT-BOT-2.exe`.
 
 </details>
 
@@ -95,7 +93,7 @@ Wbudowany **polski OCR offline (`Tesseract 7` + WASM)**, automatyczne nagrywanie
 
 <br/>
 
-Ponieważ projekt jest darmowym oprogramowaniem open-source bez płatnego certyfikatu EV/OV Code Signing, Windows SmartScreen lub heurystyczne skanery mogą wyświetlić ostrzeżenie przed nieznanym wydawcą. Cały kod (`electron/`, `dist/pro-addon.js`, `server.ps1`, `updater.ps1`) jest jawny — możesz też uruchamiać aplikację przez `Uruchom_Teraz_Bez_Budowania.bat` albo zbudować `.exe` samodzielnie.
+Ponieważ projekt jest darmowym oprogramowaniem open-source bez płatnego certyfikatu EV/OV Code Signing, Windows SmartScreen lub heurystyczne skanery mogą wyświetlić ostrzeżenie przed nieznanym wydawcą. Cały kod (`electron/`, `dist/pro-addon.js`, `server.ps1`) jest jawny — możesz też uruchamiać aplikację przez `Uruchom_Teraz_Bez_Budowania.bat` albo zbudować `.exe` samodzielnie.
 
 </details>
 

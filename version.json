@@ -1,7 +1,7 @@
 {
-  "version": "1.0.0",
-  "tag": "v1.0.0",
-  "download_url": "https://github.com/Sn6000w/TVP-2-TEXT-BOT-2/releases/latest/download/TVP-2-TEXT-BOT-2-v1.0.0.zip",
-  "exe_url": "https://github.com/Sn6000w/TVP-2-TEXT-BOT-2/releases/latest/download/TVP-2-TEXT-BOT-2.exe",
-  "changelog": "Wydanie v1.0.0: Pasek Życzeń PRO (TVP-2-TEXT-BOT-2) — offline OCR PL (Tesseract 7 + WASM + pol.traineddata.gz), React 19 UI, pełny audyt bezpieczeństwa (2×20 punktów: CSP, HTTPS-only, DPAPI/AES-GCM, Host/Origin/CSRF, Rate Limit, ZIP-Slip, realpathSync, brak DevTools w prod), wbudowany FFmpeg MP4, zrzut PNG, import/eksport .TXT, szyfrowany Gemini 3.x AI, Auto-Update GitHub Releases oraz nowa ikona i oprawa w stylu YT-Nexus-Hub."
+  "version": "1.0.5",
+  "tag": "v1.0.5",
+  "download_url": "https://github.com/Sn6000w/TVP-2-TEXT-BOT-2/releases/latest/download/TVP-2-TEXT-BOT-2-v1.0.5.zip",
+  "release_date": "2027-01-01",
+  "changelog": "Wydanie v1.0.5: oczyszczone repozytorium (bez zbędnych skryptów publikacji .bat/.ps1), w pełni automatyczne aktualizacje w tle z GitHub Releases oraz folderu Pobrane\\TVP 2 #2 - Updates (bez tworzenia dodatkowych folderów i z hot-reload w Electron)."
 }

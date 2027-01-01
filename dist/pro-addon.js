@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Pasek Życzeń PRO (TVP-2-TEXT-BOT-2 v1.0.0) — Moduł rozszerzeń PRO
+ * Pasek Życzeń PRO (TVP-2-TEXT-BOT-2 v1.0.5) — Moduł rozszerzeń PRO
  * - 100% czysty DOM (zero innerHTML / zero eval / zero dynamic HTML)
  * - Import / Eksport .TXT (UTF-8 / Windows-1250, maks. 2 MB, pomija komentarze #)
  * - Auto-Zapis nagrań jako MP4 (FFmpeg H.264) + Zrzut ekranu PNG jednym kliknięciem
@@ -10,7 +10,7 @@
  * - Podgląd statusu bezpieczeństwa aplikacji
  */
 (() => {
-  const APP_VERSION = '1.0.0';
+  const APP_VERSION = '1.0.5';
   const DEFAULT_REPO = 'Sn6000w/TVP-2-TEXT-BOT-2';
   const REPO_SLUG_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
   const MAX_TXT_BYTES = 2 * 1024 * 1024;
@@ -497,6 +497,11 @@
         const msg = `🎉 Dostępna nowa wersja: ${info.latestTag} (obecna: v${info.currentVersion})`;
         if (statusEl) statusEl.textContent = msg;
         if (installBtn && (isElectron || hasLocalServer)) installBtn.disabled = false;
+        if (silent && (isElectron || hasLocalServer)) {
+          showToast(`🔄 Aktualizuję automatycznie do ${info.latestTag}...`, 'ok');
+          await installGithubUpdate(statusEl, installBtn, true);
+          return;
+        }
         showToast(msg, 'ok');
       } else if (!silent && statusEl) {
         statusEl.textContent = `✅ Masz najnowszą wersję (v${info.currentVersion} • GitHub: ${info.latestTag || 'v' + APP_VERSION}).`;
@@ -506,11 +511,11 @@
     }
   }
 
-  async function installGithubUpdate(statusEl, installBtn) {
+  async function installGithubUpdate(statusEl, installBtn, silent) {
     const repoInput = document.getElementById('tvp2pro-repo-input');
     const repoVal = repoInput ? repoInput.value.trim() : cachedRepo;
     if (installBtn) installBtn.disabled = true;
-    statusEl.textContent = '⬇️ Pobieram aktualizację (HTTPS + kontrola ZIP-Slip)...';
+    if (statusEl) statusEl.textContent = '⬇️ Pobieram aktualizację (HTTPS + kontrola ZIP-Slip)...';
     try {
       let res = null;
       if (isElectron && window.tvp2Pro.installGithubUpdate) {
@@ -520,15 +525,22 @@
         const resp = await fetch(`/api/github-install${qs}`, { headers: getCsrfHeaders(), cache: 'no-store' });
         res = await resp.json();
       }
-      if (res && res.ok) {
-        statusEl.textContent = `✅ Zainstalowano ${res.latestTag || 'nową wersję'}! Uruchom ponownie aplikację.`;
-        showToast('Aktualizacja zainstalowana! Zrestartuj aplikację.', 'ok');
+      if (res && res.ok && res.updated) {
+        if (statusEl) statusEl.textContent = `✅ Zainstalowano ${res.latestTag || 'nową wersję'}! Przeładowuję...`;
+        showToast(`✅ Zaktualizowano automatycznie do ${res.latestTag || 'nowej wersji'}!`, 'ok');
+        if (!isElectron) {
+          setTimeout(() => {
+            window.location.href = `/?updatedFrom=${encodeURIComponent('GitHub ' + (res.latestTag || ''))}&v=${Date.now()}`;
+          }, 600);
+        }
+      } else if (res && res.skippedOlder) {
+        if (statusEl) statusEl.textContent = `✅ Masz najnowszą wersję (v${APP_VERSION}).`;
       } else {
-        statusEl.textContent = `❌ ${sanitizeError(res?.error || 'Instalacja aktualizacji nie powiodła się.')}`;
+        if (!silent && statusEl) statusEl.textContent = `❌ ${sanitizeError(res?.error || 'Instalacja aktualizacji nie powiodła się.')}`;
         if (installBtn) installBtn.disabled = false;
       }
     } catch (err) {
-      statusEl.textContent = `❌ ${sanitizeError(err.message)}`;
+      if (!silent && statusEl) statusEl.textContent = `❌ ${sanitizeError(err.message)}`;
       if (installBtn) installBtn.disabled = false;
     }
   }
@@ -762,7 +774,31 @@
           }
         }
       } catch { /* ignore */ }
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const updFrom = params.get('updatedFrom');
+        if (updFrom) {
+          showToast(`🔄 Zaktualizowano automatycznie (${updFrom})!`, 'ok');
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
+      } catch { /* ignore */ }
       setTimeout(() => checkGithubUpdate(ghStatus, btnInstall, true), 4000);
+      setInterval(() => checkGithubUpdate(ghStatus, btnInstall, true), 15 * 60 * 1000);
+      if (hasLocalServer) {
+        setInterval(async () => {
+          try {
+            const resp = await fetch('/api/check-update', { headers: getCsrfHeaders(), cache: 'no-store' });
+            if (!resp.ok) return;
+            const res = await resp.json();
+            if (res && res.updated) {
+              showToast(`🔄 Wykryto aktualizację (${res.file}) — przeładowuję...`, 'ok');
+              setTimeout(() => {
+                window.location.href = `/?updatedFrom=${encodeURIComponent(res.file)}&v=${Date.now()}`;
+              }, 600);
+            }
+          } catch { /* ignore */ }
+        }, 4000);
+      }
     })();
   }
 

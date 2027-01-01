@@ -15,6 +15,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const https = require('node:https');
+const os = require('node:os');
 const path = require('node:path');
 
 const APP_NAME = 'Pasek Życzeń PRO (TVP-2-TEXT-BOT-2)';
@@ -106,6 +107,7 @@ let appUrl = '';
 let pendingDisplaySource = null;
 let screenSourcesCache = new Map();
 let updateCheckBusy = false;
+let updateWatchTimer = null;
 const processedZipSignatures = new Set();
 const rateLimitHits = [];
 
@@ -116,9 +118,7 @@ function getOutputDir() {
 }
 
 function getUpdateDir() {
-  const dir = path.join(app.getPath('downloads'), 'TVP 2 Bot 2 Update');
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  return dir;
+  return path.join(app.getPath('downloads'), 'TVP 2 #2 - Updates');
 }
 
 function getLiveDistDir() {
@@ -266,10 +266,10 @@ function applySecurityHeaders(response, isHtml) {
 
 function startStaticServer() {
   return new Promise((resolve, reject) => {
-    const activeRoot = getActiveDistDir();
-    const realRoot = fs.realpathSync(activeRoot);
     const server = http.createServer((request, response) => {
       try {
+        const activeRoot = getActiveDistDir();
+        const realRoot = fs.realpathSync(activeRoot);
         if (!checkRateLimit()) {
           response.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8' });
           response.end('Too many requests');
@@ -518,7 +518,7 @@ async function checkGithubRelease(repoOverride) {
   };
 }
 
-// Bezpieczne rozpakowanie aktualizacji ZIP (ochrona ZIP-Slip + limit 85 MB + weryfikacja aplikacji)
+// Bezpieczne rozpakowanie aktualizacji ZIP (ochrona ZIP-Slip + limit 85 MB + weryfikacja aplikacji i wersji)
 function extractSafeDistFromZip(zipPath, targetDir) {
   return new Promise((resolve, reject) => {
     const psScript = `
@@ -528,6 +528,7 @@ $outPrefix = [System.IO.Path]::GetFullPath($env:TVP2_OUT).TrimEnd('\\') + '\\'
 try {
   $totalSize = 0L
   $hasAppMarker = $false
+  $zipVer = ''
   $distEntries = @()
   foreach ($entry in $zip.Entries) {
     if ([string]::IsNullOrEmpty($entry.Name)) { continue }
@@ -539,6 +540,14 @@ try {
     $totalSize += $entry.Length
     if ($totalSize -gt 85000000) {
       throw "Archiwum ZIP przekracza limit bezpieczenstwa 85 MB."
+    }
+    $leaf = [System.IO.Path]::GetFileName($norm)
+    if (($leaf -ieq 'version.json' -or $leaf -ieq 'package.json') -and $entry.Length -lt 65536 -and -not $zipVer) {
+      $srV = New-Object System.IO.StreamReader($entry.Open(), [System.Text.Encoding]::UTF8)
+      try {
+        $jo = ($srV.ReadToEnd() -replace '^\\uFEFF', '') | ConvertFrom-Json
+        if ($jo.version -and ([string]$jo.version -match '^\\d+\\.\\d+(?:\\.\\d+)?$')) { $zipVer = [string]$jo.version }
+      } catch {} finally { $srV.Close() }
     }
     $idxPos = -1
     for ($i = 0; $i -lt $segs.Length - 1; $i++) {
@@ -563,6 +572,17 @@ try {
   if (-not $hasAppMarker -or $distEntries.Count -eq 0) {
     throw "Paczka ZIP nie zawiera prawidlowego katalogu dist/ aplikacji TVP-2-TEXT-BOT-2."
   }
+  if ($env:TVP2_MIN_VER -and $zipVer) {
+    $pa = @(0,0,0); $pb = @(0,0,0)
+    if ($zipVer -match '(\\d+)\\.(\\d+)(?:\\.(\\d+))?') { $pa = @([int]$Matches[1], [int]$Matches[2], $(if ($Matches[3]) { [int]$Matches[3] } else { 0 })) }
+    if ($env:TVP2_MIN_VER -match '(\\d+)\\.(\\d+)(?:\\.(\\d+))?') { $pb = @([int]$Matches[1], [int]$Matches[2], $(if ($Matches[3]) { [int]$Matches[3] } else { 0 })) }
+    $cmp = 0
+    for ($i = 0; $i -lt 3; $i++) { if ($pa[$i] -ne $pb[$i]) { $cmp = $pa[$i] - $pb[$i]; break } }
+    if ($cmp -le 0) {
+      Write-Output "SKIP_NOT_NEWER:$zipVer"
+      exit 0
+    }
+  }
   if (Test-Path $env:TVP2_OUT) { Remove-Item -Recurse -Force $env:TVP2_OUT }
   New-Item -ItemType Directory -Force -Path $env:TVP2_OUT | Out-Null
   foreach ($item in $distEntries) {
@@ -574,67 +594,101 @@ try {
     if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
     [System.IO.Compression.ZipFileExtensions]::ExtractToFile($item.Entry, $dest, $true)
   }
+  Write-Output "UPDATED:$zipVer"
 } finally {
   $zip.Dispose()
 }
 `;
     const proc = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psScript], {
       windowsHide: true,
-      env: { ...process.env, TVP2_ZIP: zipPath, TVP2_OUT: targetDir },
+      env: { ...process.env, TVP2_ZIP: zipPath, TVP2_OUT: targetDir, TVP2_MIN_VER: getCurrentAppVersion() },
     });
+    let outTxt = '';
     let errTxt = '';
+    proc.stdout.on('data', (d) => { outTxt += d.toString(); });
     proc.stderr.on('data', (d) => { errTxt = (errTxt + d.toString()).slice(-500); });
     proc.on('close', (code) => {
-      if (code === 0 && fs.existsSync(path.join(targetDir, 'index.html'))) resolve();
-      else reject(new Error(errTxt.trim() || `Rozpakowanie aktualizacji nie powiodło się (kod ${code}).`));
+      if (code === 0 && outTxt.includes('SKIP_NOT_NEWER:')) {
+        const m = outTxt.match(/SKIP_NOT_NEWER:([^\r\n]+)/);
+        resolve({ skipped: true, version: m ? m[1].trim() : '' });
+      } else if (code === 0 && fs.existsSync(path.join(targetDir, 'index.html'))) {
+        const m = outTxt.match(/UPDATED:([^\r\n]*)/);
+        resolve({ skipped: false, version: m ? m[1].trim() : '' });
+      } else {
+        reject(new Error(errTxt.trim() || `Rozpakowanie aktualizacji nie powiodło się (kod ${code}).`));
+      }
     });
     proc.on('error', reject);
   });
 }
 
-async function applyLocalZipUpdates() {
+async function applyLocalZipUpdates(zipPathOverride = null) {
   if (updateCheckBusy) return { updated: false };
   updateCheckBusy = true;
+  const stagingDir = path.join(app.getPath('userData'), `_staging_dist_${Date.now()}`);
   try {
-    const upDir = getUpdateDir();
-    const zips = fs.readdirSync(upDir)
-      .filter((f) => f.toLowerCase().endsWith('.zip'))
-      .map((f) => {
-        const full = path.join(upDir, f);
-        try {
-          const st = fs.statSync(full);
-          return { name: f, full, mtime: st.mtimeMs, size: st.size, sig: `${f}|${st.size}|${Math.floor(st.mtimeMs)}` };
-        } catch { return null; }
-      })
-      .filter((x) => x && x.size > 2000 && x.size <= MAX_ZIP_BYTES)
-      .sort((a, b) => b.mtime - a.mtime);
+    let newest = null;
+    let zips = [];
+    if (zipPathOverride) {
+      if (!fs.existsSync(zipPathOverride)) return { updated: false };
+      const st = fs.statSync(zipPathOverride);
+      newest = { name: path.basename(zipPathOverride), full: zipPathOverride, size: st.size, sig: `override|${st.size}|${Math.floor(st.mtimeMs)}` };
+    } else {
+      const upDir = getUpdateDir();
+      if (!fs.existsSync(upDir)) return { updated: false };
+      zips = fs.readdirSync(upDir)
+        .filter((f) => f.toLowerCase().endsWith('.zip'))
+        .map((f) => {
+          const full = path.join(upDir, f);
+          try {
+            const st = fs.statSync(full);
+            return { name: f, full, mtime: st.mtimeMs, size: st.size, sig: `${f}|${st.size}|${Math.floor(st.mtimeMs)}` };
+          } catch { return null; }
+        })
+        .filter((x) => x && x.size > 2000 && x.size <= MAX_ZIP_BYTES)
+        .sort((a, b) => b.mtime - a.mtime);
 
-    const fresh = zips.filter((z) => !processedZipSignatures.has(z.sig));
-    if (fresh.length === 0) return { updated: false };
+      const fresh = zips.filter((z) => !processedZipSignatures.has(z.sig));
+      if (fresh.length === 0) return { updated: false };
 
-    const newest = fresh[0];
-    const stagingDir = path.join(app.getPath('userData'), `_staging_dist_${Date.now()}`);
+      newest = fresh[0];
+      await new Promise((r) => setTimeout(r, 450));
+      const sizeAfter = fs.existsSync(newest.full) ? fs.statSync(newest.full).size : 0;
+      if (sizeAfter !== newest.size || sizeAfter < 2000 || sizeAfter > MAX_ZIP_BYTES) {
+        return { updated: false, pending: true };
+      }
+    }
+
     const liveDir = getLiveDistDir();
     try {
-      await extractSafeDistFromZip(newest.full, stagingDir);
+      const extRes = await extractSafeDistFromZip(newest.full, stagingDir);
+      if (extRes && extRes.skipped) {
+        processedZipSignatures.add(newest.sig);
+        return { updated: false, skippedOlder: true, version: extRes.version };
+      }
       const oldBackup = path.join(app.getPath('userData'), `_old_dist_${Date.now()}`);
       if (fs.existsSync(liveDir)) fs.renameSync(liveDir, oldBackup);
       fs.renameSync(stagingDir, liveDir);
       try { if (fs.existsSync(oldBackup)) fs.rmSync(oldBackup, { recursive: true, force: true }); } catch { /* ignore */ }
 
-      for (const z of zips) {
-        processedZipSignatures.add(z.sig);
-        try { fs.unlinkSync(z.full); } catch { /* ignore */ }
+      if (!zipPathOverride) {
+        for (const z of zips) {
+          processedZipSignatures.add(z.sig);
+          try { fs.unlinkSync(z.full); } catch { /* ignore */ }
+        }
       }
-      return { updated: true, file: newest.name, restartRequired: true };
+      if (mainWindow && !mainWindow.isDestroyed() && appUrl) {
+        mainWindow.loadURL(`${appUrl}/?updatedFrom=${encodeURIComponent(newest.name)}&v=${Date.now()}`);
+      }
+      return { updated: true, file: newest.name, version: extRes ? extRes.version : '' };
     } catch (err) {
-      try { if (fs.existsSync(stagingDir)) fs.rmSync(stagingDir, { recursive: true, force: true }); } catch { /* ignore */ }
       processedZipSignatures.add(newest.sig);
       return { updated: false, error: err.message };
     }
   } catch (err) {
     return { updated: false, error: err.message };
   } finally {
+    try { if (fs.existsSync(stagingDir)) fs.rmSync(stagingDir, { recursive: true, force: true }); } catch { /* ignore */ }
     updateCheckBusy = false;
   }
 }
@@ -773,21 +827,23 @@ function registerIpcHandlers() {
 
   ipcMain.handle('pro:install-github-update', async (event, repoOverride) => {
     if (!isTrustedSender(event)) return { ok: false, error: 'Brak autoryzacji IPC.' };
+    const dlPath = path.join(os.tmpdir(), `tvp2_gh_${Date.now()}.zip`);
+    const dlPart = `${dlPath}.part`;
     try {
       const info = await checkGithubRelease(repoOverride);
       if (!info.ok) return info;
+      if (!info.hasUpdate) return { ok: true, updated: false, skippedOlder: true, latestTag: info.latestTag };
       if (!info.zipUrl) return { ok: false, error: 'Wydanie GitHub nie zawiera paczki .zip.' };
-      const upDir = getUpdateDir();
-      const safeTag = sanitizeBaseName(info.latestTag || 'update');
-      const dlPath = path.join(upDir, `GitHub_Update_${safeTag}.zip`);
-      const dlPart = `${dlPath}.part`;
       try { if (fs.existsSync(dlPart)) fs.unlinkSync(dlPart); } catch { /* ignore */ }
       await httpsDownloadFile(info.zipUrl, dlPart);
       fs.renameSync(dlPart, dlPath);
-      const applyRes = await applyLocalZipUpdates();
-      return { ok: Boolean(applyRes.updated), ...applyRes, latestTag: info.latestTag };
+      const applyRes = await applyLocalZipUpdates(dlPath);
+      return { ok: Boolean(applyRes.updated || applyRes.skippedOlder), ...applyRes, latestTag: info.latestTag };
     } catch (err) {
       return { ok: false, error: err.message };
+    } finally {
+      try { if (fs.existsSync(dlPart)) fs.unlinkSync(dlPart); } catch { /* ignore */ }
+      try { if (fs.existsSync(dlPath)) fs.unlinkSync(dlPath); } catch { /* ignore */ }
     }
   });
 
@@ -1015,7 +1071,6 @@ if (!hasSingleInstanceLock) {
 
   app.whenReady().then(async () => {
     try {
-      getUpdateDir();
       await applyLocalZipUpdates();
       const activeDist = getActiveDistDir();
       if (!fs.existsSync(path.join(activeDist, 'index.html'))) {
@@ -1031,6 +1086,10 @@ if (!hasSingleInstanceLock) {
       registerIpcHandlers();
       configureSession();
       await createMainWindow();
+
+      updateWatchTimer = setInterval(() => {
+        applyLocalZipUpdates().catch(() => {});
+      }, 4000);
     } catch (error) {
       dialog.showErrorBox(APP_NAME, `Nie udało się uruchomić aplikacji.\n\n${error?.message || error}`);
       app.quit();
@@ -1042,10 +1101,12 @@ if (!hasSingleInstanceLock) {
   });
 
   app.on('window-all-closed', () => {
+    if (updateWatchTimer) { clearInterval(updateWatchTimer); updateWatchTimer = null; }
     if (process.platform !== 'darwin') app.quit();
   });
 
   app.on('before-quit', () => {
+    if (updateWatchTimer) { clearInterval(updateWatchTimer); updateWatchTimer = null; }
     if (staticServer) {
       try { staticServer.close(); } catch { /* ignore */ }
       staticServer = null;

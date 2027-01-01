@@ -1,7 +1,7 @@
 {
   "name": "tvp-2-text-bot-2",
-  "version": "1.0.0",
-  "description": "Pasek Życzeń PRO (TVP-2-TEXT-BOT-2 v1.0.0) — Offline OCR PL (Tesseract 7), nagrywanie MP4 (FFmpeg), szyfrowany Gemini 3.x AI, import .TXT i Auto-Update z GitHub Releases.",
+  "version": "1.0.5",
+  "description": "Pasek Życzeń PRO (TVP-2-TEXT-BOT-2 v1.0.5) — Offline OCR PL (Tesseract 7), nagrywanie MP4 (FFmpeg), szyfrowany Gemini 3.x AI, import .TXT i automatyczne aktualizacje z GitHub Releases.",
   "type": "module",
   "main": "electron/main.cjs",
   "author": "Sn6000w",

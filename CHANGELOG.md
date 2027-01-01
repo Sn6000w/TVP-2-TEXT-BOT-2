@@ -4,6 +4,12 @@ Lista zmian dla aplikacji **Pasek Życzeń PRO (`TVP-2-TEXT-BOT-2`)**. Najnowsz�
 
 ---
 
+## v1.0.5 — 2027-01-01
+- **Oczyszczenie repozytorium i ciche automatyczne aktualizacje:**
+  - Usunięto zbędne skrypty pomocnicze z repozytorium (`Opublikuj_Na_GitHub.bat`, `Wydaj_Nowa_Wersje_GitHub.bat`, `github_publish.ps1`, `Aktualizuj_Teraz.bat`, `updater.ps1`, `Zbuduj_EXE.bat`, `INSTRUKCJA.txt`) — w repozytorium i paczce zostają wyłącznie potrzebne pliki aplikacji i launcher `Uruchom_Teraz_Bez_Budowania.bat`.
+  - Przełączono lokalny folder aktualizacji na **`Pobrane\TVP 2 #2 - Updates`** — bez tworzenia dodatkowych folderów ani zbędnych katalogów.
+  - Wdrożono **w pełni automatyczną aktualizację w tle** (sprawdzenie 4 s po starcie + co 15 min oraz nasłuchiwanie `TVP 2 #2 - Updates` co 4 s) wraz z dynamicznym **hot-reloadem** `live_dist` w Electron (`startStaticServer` rozwiązuje aktywny katalog per żądanie) oraz pobieraniem z GitHub Releases wyłącznie do katalogu tymczasowego systemu (`os.tmpdir()` / `GetTempPath()`).
+
 ## v1.0.0 — 2027-01-01
 - **Pierwsze wydanie `TVP-2-TEXT-BOT-2` (Pasek Życzeń PRO):**
   - Bazuje na silniku **`Pasek Życzeń`** (`React 19` + **`Electron 45.8.3`** + w 100% **offline Tesseract.js 7.0.0** z wbudowanymi rdzeniami WASM SIMD/RelaxedSIMD, polskim modelem `pol.traineddata.gz` oraz lokalnymi fontami *Manrope* i *Sora*).

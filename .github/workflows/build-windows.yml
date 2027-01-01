@@ -53,8 +53,7 @@ jobs:
           if grep -rnE '(AIza[0-9A-Za-z_-]{20,}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|ghp_[0-9A-Za-z]{30,}|github_pat_[0-9A-Za-z_]{30,})' \
             --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=dist_build --exclude-dir=tesseract \
             --exclude='*.png' --exclude='*.ico' --exclude='*.jpg' --exclude='*.zip' --exclude='*.wasm' --exclude='*.wasm.js' --exclude='*.gz' --exclude='*.woff2' \
-            --exclude='build-windows.yml' --exclude='github_publish.ps1' \
-            --exclude='Opublikuj_Na_GitHub.bat' --exclude='Wydaj_Nowa_Wersje_GitHub.bat' . ; then
+            --exclude='build-windows.yml' . ; then
             echo "SECURITY FAILURE: Potential secret/API key detected!"
             exit 1
           fi
@@ -104,10 +103,9 @@ jobs:
           [ -f ".github/workflows/build-windows.yml" ] && cp ".github/workflows/build-windows.yml" "${STAGE}/.github/workflows/build-windows.yml"
           [ -f ".github/dependabot.yml" ] && cp ".github/dependabot.yml" "${STAGE}/.github/dependabot.yml"
 
-          for f in package.json version.json server.ps1 updater.ps1 github_publish.ps1 \
-                   README.md CHANGELOG.md SECURITY.md LICENSE .gitignore INSTRUKCJA.txt szablon_pozdrowien.txt \
-                   Zbuduj_EXE.bat Uruchom_Teraz_Bez_Budowania.bat Aktualizuj_Teraz.bat \
-                   Opublikuj_Na_GitHub.bat Wydaj_Nowa_Wersje_GitHub.bat; do
+          for f in package.json version.json server.ps1 \
+                   README.md CHANGELOG.md SECURITY.md LICENSE .gitignore szablon_pozdrowien.txt \
+                   Uruchom_Teraz_Bez_Budowania.bat; do
             [ -f "$f" ] && cp "$f" "${STAGE}/${f}"
           done
 
@@ -157,7 +155,7 @@ jobs:
         shell: pwsh
         run: |
           $failed = $false
-          foreach ($f in @("server.ps1", "updater.ps1", "github_publish.ps1")) {
+          foreach ($f in @("server.ps1")) {
             $tokens = $null; $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$tokens, [ref]$errors) | Out-Null
             if ($errors.Count -gt 0) {

@@ -9,7 +9,7 @@ Projekt **TVP-2-TEXT-BOT-2 (Pasek Życzeń PRO)** jest aplikacją lokalną (offl
 | Wymaganie z checklisty | Status | Jak zostało zrealizowane w `TVP-2-TEXT-BOT-2` |
 | :--- | :---: | :--- |
 | **Hide API keys / Check env variables** | ✅ | Brak kluczy w kodzie i `.env` (`.env*` w `.gitignore`). Opcjonalny klucz Gemini użytkownika jest wysyłany wyłącznie w nagłówku HTTPS `x-goog-api-key` (nigdy w URL) i maskowany w logach/UI. |
-| **Purge / Check Git secrets** | ✅ | Automatyczny skan sekretów (`AIza…`, `ghp_…`, `github_pat_…`, klucze prywatne) w `github_publish.ps1` i **GitHub Actions** przed każdym wydaniem. |
+| **Purge / Check Git secrets** | ✅ | Automatyczny skan sekretów (`AIza…`, `ghp_…`, `github_pat_…`, klucze prywatne) w **GitHub Actions** przed każdym wydaniem. |
 | **Encrypt sensitive data** | ✅ | Klucz Gemini API jest szyfrowany lokalnie przez **Windows DPAPI** (`safeStorage` → `gemini_key.enc`) w `.exe` lub **Web Crypto AES-GCM 256-bit** na Localhost. |
 | **Enforce server-side auth & CSRF** | ✅ | `server.ps1`: kryptograficzny token per-sesję **`X-TVP2-Token`**, weryfikacja `Host` (`127.0.0.1:<port>`) i `Origin`. Electron IPC: `isTrustedSender` sprawdza `webContents` oraz `senderFrame.url`. |
 | **Check CORS settings** | ✅ | Brak wildcard CORS (`*`). Wszystkie żądania z obcego `Origin` są odrzucane (`HTTP 403`). |
