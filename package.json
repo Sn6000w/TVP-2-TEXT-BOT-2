@@ -1,0 +1,63 @@
+{
+  "name": "tvp-2-text-bot-2",
+  "version": "1.0.0",
+  "description": "Pasek Życzeń PRO (TVP-2-TEXT-BOT-2 v1.0.0) — Offline OCR PL (Tesseract 7), nagrywanie MP4 (FFmpeg), szyfrowany Gemini 3.x AI, import .TXT i Auto-Update z GitHub Releases.",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "author": "Sn6000w",
+  "license": "MIT",
+  "homepage": "https://github.com/Sn6000w/TVP-2-TEXT-BOT-2",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Sn6000w/TVP-2-TEXT-BOT-2.git"
+  },
+  "githubRepo": "Sn6000w/TVP-2-TEXT-BOT-2",
+  "scripts": {
+    "start": "electron .",
+    "build-exe": "electron-builder --win portable --x64 --publish never",
+    "build-dir": "electron-builder --win dir --x64 --publish never",
+    "audit-sec": "npm audit --omit=dev --audit-level=high",
+    "check": "node --check electron/main.cjs && node --check electron/preload.cjs && node --check dist/pro-addon.js"
+  },
+  "dependencies": {
+    "ffmpeg-static": "5.3.0"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "pl.sn6000w.tvp2textbot2",
+    "productName": "TVP-2-TEXT-BOT-2",
+    "asar": true,
+    "asarUnpack": [
+      "**/ffmpeg-static/**"
+    ],
+    "directories": {
+      "output": "dist_build"
+    },
+    "files": [
+      "electron/**/*",
+      "dist/**/*",
+      "assets/icon.png",
+      "assets/tvp2_bot2.ico",
+      "package.json",
+      "version.json"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": true
+    },
+    "portable": {
+      "artifactName": "TVP-2-TEXT-BOT-2.exe"
+    }
+  }
+}

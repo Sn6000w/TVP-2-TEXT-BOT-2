@@ -1,0 +1,251 @@
+name: Auto-Release (Full ZIP + Windows EXE)
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+concurrency:
+  group: auto-release-${{ github.repository }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release-zip:
+    name: 1. Security Scan, Validate & Publish Release ZIP
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Validate JSON files have no UTF-8 BOM
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          for path in ("package.json", "version.json", "dist/version.json"):
+              raw = open(path, "rb").read()
+              if raw.startswith(b"\xef\xbb\xbf"):
+                  print(f"ERROR: {path} contains UTF-8 BOM!")
+                  sys.exit(1)
+              json.loads(raw.decode("utf-8"))
+              print(f"OK: {path} valid UTF-8 JSON (no BOM)")
+          PY
+
+      - name: Syntax check JavaScript files
+        run: |
+          node --check electron/main.cjs
+          node --check electron/preload.cjs
+          node --check dist/pro-addon.js
+
+      - name: Scan repository for leaked secrets / API keys
+        run: |
+          if grep -rnE '(AIza[0-9A-Za-z_-]{20,}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|ghp_[0-9A-Za-z]{30,}|github_pat_[0-9A-Za-z_]{30,})' \
+            --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=dist_build --exclude-dir=dist/tesseract \
+            --exclude='*.png' --exclude='*.ico' --exclude='*.jpg' --exclude='*.zip' --exclude='*.wasm' --exclude='*.gz' --exclude='*.woff2' \
+            --exclude='build-windows.yml' --exclude='github_publish.ps1' \
+            --exclude='Opublikuj_Na_GitHub.bat' --exclude='Wydaj_Nowa_Wersje_GitHub.bat' . ; then
+            echo "SECURITY FAILURE: Potential secret/API key detected!"
+            exit 1
+          fi
+          echo "Secret scan PASSED (0 leaked keys)."
+
+      - name: Read version from package.json
+        id: ver
+        run: |
+          VER=$(jq -r .version package.json)
+          if ! [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: invalid version '$VER' in package.json"
+            exit 1
+          fi
+          TAG="v${VER}"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          python3 - "$VER" <<'PY'
+          import re, sys
+          ver = sys.argv[1]
+          txt = open("CHANGELOG.md", "r", encoding="utf-8").read()
+          pat = rf"(## v{re.escape(ver)}\b.*?)(?=\n## v|\Z)"
+          m = re.search(pat, txt, re.S)
+          if m:
+              body = f"### TVP-2-TEXT-BOT-2 — Pasek Życzeń PRO v{ver}\n\n" + m.group(1).strip()
+              body = re.sub(r"^## v[^\n]+\n?", "", body, count=1).strip()
+          else:
+              body = f"### TVP-2-TEXT-BOT-2 — Pasek Życzeń PRO v{ver}\n\nAutomatyczne wydanie pełnej paczki ZIP oraz pliku Windows EXE."
+          open("/tmp/release_notes.md", "w", encoding="utf-8").write(body + "\n")
+          print(body)
+          PY
+
+      - name: Package FULL Release ZIP
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          ROOT="TVP-2-TEXT-BOT-2_v${VER}"
+          STAGE="dist_build/zip_staging/${ROOT}"
+          mkdir -p "${STAGE}/.github/workflows"
+
+          cp -r "dist" "${STAGE}/dist"
+          cp -r "electron" "${STAGE}/electron"
+          [ -d "assets" ] && cp -r "assets" "${STAGE}/assets"
+          [ -d "build" ] && cp -r "build" "${STAGE}/build"
+          [ -f ".github/workflows/build-windows.yml" ] && cp ".github/workflows/build-windows.yml" "${STAGE}/.github/workflows/build-windows.yml"
+          [ -f ".github/dependabot.yml" ] && cp ".github/dependabot.yml" "${STAGE}/.github/dependabot.yml"
+
+          for f in package.json version.json server.ps1 updater.ps1 github_publish.ps1 \
+                   README.md CHANGELOG.md SECURITY.md LICENSE .gitignore INSTRUKCJA.txt szablon_pozdrowien.txt \
+                   Zbuduj_EXE.bat Uruchom_Teraz_Bez_Budowania.bat Aktualizuj_Teraz.bat \
+                   Opublikuj_Na_GitHub.bat Wydaj_Nowa_Wersje_GitHub.bat; do
+            [ -f "$f" ] && cp "$f" "${STAGE}/${f}"
+          done
+
+          (cd dist_build/zip_staging && zip -r "../TVP-2-TEXT-BOT-2-v${VER}.zip" "${ROOT}")
+          ls -lh "dist_build/TVP-2-TEXT-BOT-2-v${VER}.zip"
+
+      - name: Create or update GitHub Release with FULL ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          TAG="${{ steps.ver.outputs.tag }}"
+          ZIP_FILE="dist_build/TVP-2-TEXT-BOT-2-v${VER}.zip"
+
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP_FILE" --repo "${{ github.repository }}" --clobber
+            gh release edit "$TAG" --repo "${{ github.repository }}" \
+              --title "TVP-2-TEXT-BOT-2 ${TAG}" \
+              --notes-file /tmp/release_notes.md \
+              --latest
+          else
+            gh release create "$TAG" "$ZIP_FILE" \
+              --repo "${{ github.repository }}" \
+              --title "TVP-2-TEXT-BOT-2 ${TAG}" \
+              --notes-file /tmp/release_notes.md \
+              --latest
+          fi
+
+  build-windows-exe:
+    name: 2. Audit, Build & Attach Windows EXE to Release
+    needs: release-zip
+    runs-on: windows-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      WIN_CSC_LINK: ''
+      FORCE_CODE_SIGN: 'false'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Validate PowerShell scripts syntax
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($f in @("server.ps1", "updater.ps1", "github_publish.ps1")) {
+            $tokens = $null; $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              Write-Host "[FAIL] $f has $($errors.Count) parse errors:"
+              $errors | ForEach-Object { Write-Host "  Line $($_.Extent.StartLineNumber): $($_.Message)" }
+              $failed = $true
+            } else {
+              Write-Host "[OK] $f syntax valid"
+            }
+          }
+          if ($failed) { exit 1 }
+
+      - name: Install dependencies
+        run: npm install --include=dev --no-fund
+
+      - name: Audit production dependencies
+        shell: pwsh
+        run: |
+          npm audit --omit=dev --audit-level=high
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::warning::Production dependency audit reported advisories."
+          }
+
+      - name: Build Windows portable EXE (3-tier guaranteed build with icon)
+        id: build_exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Remove-Item -Recurse -Force "dist_build" -ErrorAction SilentlyContinue
+
+          Write-Host "=== [TRY 1/3] electron-builder portable (x64, icon embedded, no code signing) ==="
+          npx --no-install electron-builder --win portable --x64 --publish never
+          if (Test-Path "dist_build\TVP-2-TEXT-BOT-2.exe") {
+            $sz = [Math]::Round((Get-Item "dist_build\TVP-2-TEXT-BOT-2.exe").Length / 1MB, 1)
+            Write-Host "[OK] Built portable EXE (with icon): dist_build\TVP-2-TEXT-BOT-2.exe ($sz MB)"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "asset=dist_build/TVP-2-TEXT-BOT-2.exe" -Encoding ascii
+            exit 0
+          }
+
+          Write-Host "=== [TRY 2/3] electron-builder portable (signAndEditExecutable=false fallback) ==="
+          Remove-Item -Recurse -Force "dist_build" -ErrorAction SilentlyContinue
+          npx --no-install electron-builder --win portable --x64 --publish never -c.win.signAndEditExecutable=false
+          if (Test-Path "dist_build\TVP-2-TEXT-BOT-2.exe") {
+            $sz = [Math]::Round((Get-Item "dist_build\TVP-2-TEXT-BOT-2.exe").Length / 1MB, 1)
+            Write-Host "[OK] Built portable EXE (fallback): dist_build\TVP-2-TEXT-BOT-2.exe ($sz MB)"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "asset=dist_build/TVP-2-TEXT-BOT-2.exe" -Encoding ascii
+            exit 0
+          }
+
+          Write-Host "=== [TRY 3/3] electron-builder dir + @electron/packager fallback ==="
+          Remove-Item -Recurse -Force "dist_build" -ErrorAction SilentlyContinue
+          npx --no-install electron-builder --win dir --x64 --publish never -c.win.signAndEditExecutable=false
+          if (Test-Path "dist_build\win-unpacked\TVP-2-TEXT-BOT-2.exe") {
+            $fallbackZip = "dist_build\TVP-2-TEXT-BOT-2-Windows-EXE.zip"
+            Compress-Archive -Path "dist_build\win-unpacked\*" -DestinationPath $fallbackZip -Force
+            Write-Host "[OK] Built dir fallback: $fallbackZip"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "asset=dist_build/TVP-2-TEXT-BOT-2-Windows-EXE.zip" -Encoding ascii
+            exit 0
+          }
+
+          $packArgs = @("--yes", "@electron/packager", ".", "TVP-2-TEXT-BOT-2", "--platform=win32", "--arch=x64", "--out=dist_build/packaged", "--overwrite", "--icon=build\icon.ico", "--ignore=^/(dist_build|assets/banner\.png|assets/badges|\.github)")
+          npx @packArgs
+          if (Test-Path "dist_build\packaged\TVP-2-TEXT-BOT-2-win32-x64\TVP-2-TEXT-BOT-2.exe") {
+            $packZip = "dist_build\TVP-2-TEXT-BOT-2-Windows-EXE.zip"
+            Compress-Archive -Path "dist_build\packaged\TVP-2-TEXT-BOT-2-win32-x64\*" -DestinationPath $packZip -Force
+            Write-Host "[OK] Built @electron/packager EXE bundle: $packZip"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "asset=dist_build/TVP-2-TEXT-BOT-2-Windows-EXE.zip" -Encoding ascii
+            exit 0
+          }
+
+          Write-Error "All Windows EXE build methods failed!"
+          exit 1
+
+      - name: Upload EXE artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: TVP-2-TEXT-BOT-2-Windows-v${{ needs.release-zip.outputs.version }}
+          path: ${{ steps.build_exe.outputs.asset }}
+
+      - name: Attach Windows EXE to GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $asset = "${{ steps.build_exe.outputs.asset }}"
+          gh release upload "${{ needs.release-zip.outputs.tag }}" $asset --repo "${{ github.repository }}" --clobber
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Failed to upload $asset to Release ${{ needs.release-zip.outputs.tag }}"
+            exit 1
+          }
+          Write-Host "[OK] Attached $asset to Release ${{ needs.release-zip.outputs.tag }}"

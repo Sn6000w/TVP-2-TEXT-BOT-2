@@ -1,0 +1,5 @@
+# Szablon pliku .TXT (1 linia = 1 fraza, maks. 12 fraz po maks. 80 znakow)
+# Linie zaczynajace sie od # sa automatycznie pomijane przy imporcie:
+Ania i Piotr z Krakowa
+Babcia Zofia z Poznania
+Szczesliwego Nowego Roku

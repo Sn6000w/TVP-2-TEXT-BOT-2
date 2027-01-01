@@ -1,0 +1,32 @@
+# Zależności i kompilacja
+node_modules/
+dist_build/
+build/*
+!build/icon.ico
+!build/icon.png
+out/
+
+# Nagrania, zrzuty ekranu i prywatne listy użytkownika
+*.mp4
+*.webm
+*.mkv
+*.avi
+*.jpg
+*.png
+!assets/banner.png
+!assets/icon.png
+!assets/badges/*.png
+!build/icon.png
+!electron/icon.png
+moje_pozdrowienia*.txt
+
+# Sekrety, konfiguracja i logi
+.env
+.env.*
+*.enc
+*.key
+*.pem
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
